@@ -6,6 +6,13 @@ const { createToken, hashPassword, requireAdmin, requireAuth, verifyPassword } =
 const app = express();
 const ready = initializeDatabase();
 const deliveryFeeCents = 299;
+const orderStatusTransitions = {
+  received: ["preparing", "cancelled"],
+  preparing: ["on_the_way", "cancelled"],
+  on_the_way: ["delivered"],
+  delivered: [],
+  cancelled: []
+};
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "32kb" }));
@@ -42,6 +49,15 @@ app.get("/api/menu", async (request, response, next) => {
             FROM menu_items WHERE ${conditions.join(" AND ")} ORDER BY id`,
       args
     });
+    response.json(result.rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/admin/menu", requireAuth, requireAdmin, async (_request, response, next) => {
+  try {
+    const result = await db.execute("SELECT * FROM menu_items ORDER BY id");
     response.json(result.rows);
   } catch (error) {
     next(error);
@@ -184,6 +200,53 @@ app.get("/api/orders", requireAuth, async (request, response, next) => {
     });
     response.json(orders.rows.map(order => ({ ...order, items: items.rows.filter(item => Number(item.order_id) === Number(order.id)) })));
   } catch (error) {
+    next(error);
+  }
+});
+
+app.patch("/api/admin/orders/:id/status", requireAuth, requireAdmin, async (request, response, next) => {
+  const nextStatus = request.body?.status;
+  if (!Object.hasOwn(orderStatusTransitions, nextStatus)) {
+    return response.status(400).json({ error: "Choose a valid order status." });
+  }
+
+  const transaction = await db.transaction("write");
+  try {
+    const found = await transaction.execute({
+      sql: "SELECT status FROM orders WHERE id = ?",
+      args: [Number(request.params.id)]
+    });
+    const currentStatus = found.rows[0]?.status;
+    if (!currentStatus) {
+      await transaction.rollback();
+      return response.status(404).json({ error: "Order not found." });
+    }
+    if (!orderStatusTransitions[currentStatus]?.includes(nextStatus)) {
+      await transaction.rollback();
+      return response.status(409).json({ error: `Order cannot move from ${currentStatus} to ${nextStatus}.` });
+    }
+
+    if (nextStatus === "cancelled") {
+      const items = await transaction.execute({
+        sql: "SELECT menu_item_id, quantity FROM order_items WHERE order_id = ?",
+        args: [Number(request.params.id)]
+      });
+      for (const item of items.rows) {
+        await transaction.execute({
+          sql: "UPDATE menu_items SET inventory = inventory + ? WHERE id = ?",
+          args: [Number(item.quantity), Number(item.menu_item_id)]
+        });
+      }
+    }
+
+    await transaction.execute({
+      sql: "UPDATE orders SET status = ? WHERE id = ?",
+      args: [nextStatus, Number(request.params.id)]
+    });
+    await transaction.commit();
+    response.json({ id: Number(request.params.id), status: nextStatus });
+  } catch (error) {
+    await transaction.rollback();
     next(error);
   }
 });

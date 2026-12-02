@@ -123,6 +123,11 @@ test("admin menu endpoints create, update, and remove items", async () => {
   const session = await signupResponse.json();
   assert.equal(session.user.role, "admin");
 
+  const menuList = await fetch(`${baseUrl}/api/admin/menu`, {
+    headers: { Authorization: `Bearer ${session.token}` }
+  });
+  assert.equal(menuList.status, 200);
+
   const created = await fetch(`${baseUrl}/api/admin/menu`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
@@ -138,6 +143,81 @@ test("admin menu endpoints create, update, and remove items", async () => {
   });
   assert.equal(created.status, 201);
   const { id } = await created.json();
+  const updatedMenuList = await fetch(`${baseUrl}/api/admin/menu`, {
+    headers: { Authorization: `Bearer ${session.token}` }
+  });
+  assert.equal((await updatedMenuList.json()).some(item => Number(item.id) === id), true);
+
+  const customerResponse = await fetch(`${baseUrl}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Order Customer", email: "order-customer@morsel.test", password: "password123" })
+  });
+  const customer = await customerResponse.json();
+  const orderResponse = await fetch(`${baseUrl}/api/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${customer.token}` },
+    body: JSON.stringify({
+      items: [{ id, quantity: 2 }],
+      address: "123 Test Street, Brooklyn",
+      phone: "555-0101",
+      customerName: "Order Customer"
+    })
+  });
+  assert.equal(orderResponse.status, 201);
+  const { order } = await orderResponse.json();
+
+  const missingStatus = await fetch(`${baseUrl}/api/admin/orders/${order.id}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({})
+  });
+  assert.equal(missingStatus.status, 400);
+  const movedToPreparing = await fetch(`${vercelBaseUrl}/api/handler?__morsel_path=admin/orders/${order.id}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({ status: "preparing" })
+  });
+  assert.equal(movedToPreparing.status, 200);
+  const movedToDelivery = await fetch(`${baseUrl}/api/admin/orders/${order.id}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({ status: "on_the_way" })
+  });
+  assert.equal(movedToDelivery.status, 200);
+  const delivered = await fetch(`${baseUrl}/api/admin/orders/${order.id}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({ status: "delivered" })
+  });
+  assert.equal(delivered.status, 200);
+  const invalidTransition = await fetch(`${baseUrl}/api/admin/orders/${order.id}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({ status: "cancelled" })
+  });
+  assert.equal(invalidTransition.status, 409);
+
+  const cancelOrderResponse = await fetch(`${baseUrl}/api/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${customer.token}` },
+    body: JSON.stringify({
+      items: [{ id, quantity: 3 }],
+      address: "123 Test Street, Brooklyn",
+      phone: "555-0101",
+      customerName: "Order Customer"
+    })
+  });
+  assert.equal(cancelOrderResponse.status, 201);
+  const { order: cancelOrder } = await cancelOrderResponse.json();
+  const cancelled = await fetch(`${baseUrl}/api/admin/orders/${cancelOrder.id}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({ status: "cancelled" })
+  });
+  assert.equal(cancelled.status, 200);
+  const restoredStock = await db.execute({ sql: "SELECT inventory FROM menu_items WHERE id = ?", args: [id] });
+  assert.equal(Number(restoredStock.rows[0].inventory), 5);
 
   const updated = await fetch(`${baseUrl}/api/admin/menu/${id}`, {
     method: "PATCH",

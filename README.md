@@ -9,7 +9,8 @@ A responsive restaurant delivery app with a customer-facing menu, signup/login, 
 - Add, update, and remove dishes in the shopping bag.
 - Place delivery orders; the server validates item prices and stock, saves the order and its line items, and decrements inventory in one transaction.
 - First delivery is free per customer; later orders include a $2.99 delivery fee.
-- View personal order history. Admin users can create, update, and remove menu items through protected API routes.
+- View personal order history with an order-progress timeline. Admins get a dashboard to create, edit, hide, or restore dishes, update inventory, and move orders through kitchen, delivery, and completion states.
+- Cancelled orders return their reserved inventory automatically; invalid status transitions are rejected.
 - Responsive layout for mobile, tablet, and desktop.
 
 ## Run locally
@@ -26,11 +27,13 @@ Open [http://localhost:3000](http://localhost:3000). The SQLite database is crea
 
 ## Admin API
 
-Set `ADMIN_EMAIL` to the desired address before its first signup. Sign in and include the returned bearer token for:
+Set `ADMIN_EMAIL` to the desired address before its first signup. That account sees **Manage store** in the account menu. The protected admin API includes:
 
+- `GET /api/admin/menu` — list all menu items, including hidden items.
 - `POST /api/admin/menu` — add a menu item.
 - `PATCH /api/admin/menu/:id` — update item fields.
 - `DELETE /api/admin/menu/:id` — mark an item unavailable while preserving order history.
+- `PATCH /api/admin/orders/:id/status` — advance orders from `received` to `preparing`, `on_the_way`, and `delivered`; orders can be cancelled while `received` or `preparing`.
 
 The menu API is `GET /api/menu`; signup/login are `POST /api/auth/signup` and `POST /api/auth/login`; authenticated customers create orders with `POST /api/orders` and view their orders with `GET /api/orders`.
 

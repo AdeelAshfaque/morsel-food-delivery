@@ -8,6 +8,7 @@
     { "source": "/api/auth/:path*", "destination": "/api/handler?__morsel_path=auth/:path*" },
     { "source": "/api/orders", "destination": "/api/handler?__morsel_path=orders" },
     { "source": "/api/admin/menu", "destination": "/api/handler?__morsel_path=admin/menu" },
-    { "source": "/api/admin/menu/:path*", "destination": "/api/handler?__morsel_path=admin/menu/:path*" }
+    { "source": "/api/admin/menu/:path*", "destination": "/api/handler?__morsel_path=admin/menu/:path*" },
+    { "source": "/api/admin/orders/:id/status", "destination": "/api/handler?__morsel_path=admin/orders/:id/status" }
   ]
 }
