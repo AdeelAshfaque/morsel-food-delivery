@@ -10,7 +10,7 @@
     "dev": "node --env-file-if-exists=.env --watch scripts/start-server.js",
     "db:seed": "node --env-file-if-exists=.env scripts/seed-db.js",
     "test": "node --test",
-    "check": "node --check app.js && node --check scripts/start-server.js && node --check src/db.js && node --check src/auth.js && node --check scripts/seed-db.js && node --check public/app.js"
+    "check": "node --check app.js && node --check api/handler.js && node --check scripts/start-server.js && node --check src/db.js && node --check src/auth.js && node --check scripts/seed-db.js && node --check public/app.js"
   },
   "engines": {
     "node": ">=20"

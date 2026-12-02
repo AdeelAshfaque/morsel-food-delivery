@@ -1,6 +1,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 
@@ -10,10 +11,13 @@ process.env.JWT_SECRET = "test-only-secret-that-is-long-enough-to-sign";
 process.env.ADMIN_EMAIL = "owner@morsel.test";
 
 const app = require("../app");
+const vercelHandler = require("../api/handler");
 const ready = app.locals.ready;
 const { db } = require("../src/db");
 let server;
+let vercelServer;
 let baseUrl;
+let vercelBaseUrl;
 
 before(async () => {
   await ready;
@@ -25,12 +29,24 @@ before(async () => {
   server = app.listen(0);
   await new Promise(resolve => server.once("listening", resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
+  vercelServer = http.createServer(vercelHandler).listen(0);
+  await new Promise(resolve => vercelServer.once("listening", resolve));
+  vercelBaseUrl = `http://127.0.0.1:${vercelServer.address().port}`;
 });
 
 after(async () => {
   await new Promise(resolve => server.close(resolve));
+  await new Promise(resolve => vercelServer.close(resolve));
   await db.close();
   fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("Vercel function restores the API path and preserves query parameters", async () => {
+  const response = await fetch(`${vercelBaseUrl}/api/handler?__morsel_path=menu&search=Test`);
+  assert.equal(response.status, 200);
+  const menu = await response.json();
+  assert.equal(menu.length, 1);
+  assert.equal(menu[0].name, "Test burger");
 });
 
 test("signup, order checkout, stock decrement, and order history work together", async () => {
