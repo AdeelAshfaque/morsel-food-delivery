@@ -1,6 +1,7 @@
 {
   "name": "morsel-food-delivery",
   "version": "1.0.0",
+  "type": "commonjs",
   "main": "app.js",
   "private": true,
   "description": "A full-stack food delivery app with customer accounts, menu management, and order checkout.",

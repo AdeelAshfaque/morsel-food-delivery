@@ -50,4 +50,4 @@ Vercel functions do not provide durable writable local SQLite storage. For persi
 - `JWT_SECRET` — a random secret of at least 32 characters.
 - `ADMIN_EMAIL` — optional administrator account.
 
-Import this repository into Vercel with the default build settings. Vercel auto-detects the root `app.js` Express export, serves static files from `public/`, and routes requests through the app. Production intentionally fails to start without persistent database credentials and a strong JWT secret rather than silently accepting ephemeral order data.
+Import this repository into Vercel with the Express framework preset. The root `app.js` exports the CommonJS Express application, Vercel serves static files from `public/`, and `vercel.json` pins the Express framework preset. Production intentionally fails to start without persistent database credentials and a strong JWT secret rather than silently accepting ephemeral order data.
