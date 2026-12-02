@@ -50,4 +50,4 @@ Vercel functions do not provide durable writable local SQLite storage. For persi
 - `JWT_SECRET` — a random secret of at least 32 characters.
 - `ADMIN_EMAIL` — optional administrator account.
 
-Import this repository into Vercel with the **Other** framework preset. `api/handler.js` is the Node.js function entry point; `vercel.json` rewrites the API routes to it and restores their original Express paths. Vercel serves the frontend from `public/`. Production intentionally fails to start without persistent database credentials and a strong JWT secret rather than silently accepting ephemeral order data.
+Import this repository into Vercel with the **Other** framework preset. `api/handler.js` is the Node.js function entry point; `vercel.json` rewrites the API routes to it and restores their original Express paths. Its `outputDirectory` setting publishes the frontend from `public/` at the site root. Production intentionally fails to start without persistent database credentials and a strong JWT secret rather than silently accepting ephemeral order data.
