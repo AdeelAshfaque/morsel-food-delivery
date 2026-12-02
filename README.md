@@ -7,8 +7,10 @@ A responsive restaurant delivery app with a customer-facing menu, signup/login, 
 - Browse, search, and filter seeded restaurant dishes.
 - Create an account and sign in with securely hashed passwords and expiring JWT sessions.
 - Add, update, and remove dishes in the shopping bag.
-- Place delivery orders; the server validates item prices and stock, saves the order and its line items, and decrements inventory in one transaction.
-- First delivery is free per customer; later orders include a $2.99 delivery fee.
+- Place delivery orders with or without an account; the server validates prices and stock, saves orders and line items, and decrements inventory in one transaction.
+- Guests receive a private tracking token; signed-in customers can view their full order history.
+- Guest tracking links can be copied and reopened later; email notifications are not configured.
+- First member delivery is free; guest and later deliveries include a $2.99 delivery fee.
 - View personal order history with an order-progress timeline. Admins get a dashboard to create, edit, hide, or restore dishes, update inventory, and move orders through kitchen, delivery, and completion states.
 - Cancelled orders return their reserved inventory automatically; invalid status transitions are rejected.
 - Responsive layout for mobile, tablet, and desktop.
@@ -35,7 +37,7 @@ Set `ADMIN_EMAIL` to the desired address before its first signup. That account s
 - `DELETE /api/admin/menu/:id` — mark an item unavailable while preserving order history.
 - `PATCH /api/admin/orders/:id/status` — advance orders from `received` to `preparing`, `on_the_way`, and `delivered`; orders can be cancelled while `received` or `preparing`.
 
-The menu API is `GET /api/menu`; signup/login are `POST /api/auth/signup` and `POST /api/auth/login`; authenticated customers create orders with `POST /api/orders` and view their orders with `GET /api/orders`.
+The menu API is `GET /api/menu`; signup/login are `POST /api/auth/signup` and `POST /api/auth/login`; anyone can create an order with `POST /api/orders` (guests provide an email and receive a private `tracking_token`); `GET /api/orders` returns signed-in order history and `GET /api/orders/track/:token` tracks a guest order.
 
 ## Tests
 

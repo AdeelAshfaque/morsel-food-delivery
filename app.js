@@ -1,7 +1,8 @@
 const path = require("node:path");
+const crypto = require("node:crypto");
 const express = require("express");
 const { db, initializeDatabase } = require("./src/db");
-const { createToken, hashPassword, requireAdmin, requireAuth, verifyPassword } = require("./src/auth");
+const { createToken, hashPassword, optionalAuth, requireAdmin, requireAuth, verifyPassword } = require("./src/auth");
 
 const app = express();
 const ready = initializeDatabase();
@@ -108,9 +109,11 @@ app.get("/api/auth/me", requireAuth, (request, response) => {
   response.json({ user: request.user });
 });
 
-app.post("/api/orders", requireAuth, async (request, response, next) => {
+app.post("/api/orders", optionalAuth, async (request, response, next) => {
   try {
-    const { items, address, phone, customerName } = request.body;
+    const body = request.body || {};
+    const { items, address, phone, customerName } = body;
+    const guestEmail = request.user ? null : String(body.email || "").trim().toLowerCase();
     if (!Array.isArray(items) || items.length === 0 || items.length > 30) {
       return response.status(400).json({ error: "Add between 1 and 30 menu items to your order." });
     }
@@ -122,6 +125,9 @@ app.post("/api/orders", requireAuth, async (request, response, next) => {
     }
     if (typeof customerName !== "string" || customerName.trim().length < 2 || customerName.trim().length > 80) {
       return response.status(400).json({ error: "Enter the name for this delivery." });
+    }
+    if (!request.user && (guestEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail))) {
+      return response.status(400).json({ error: "Enter a valid email address." });
     }
 
     const quantities = new Map();
@@ -137,6 +143,10 @@ app.post("/api/orders", requireAuth, async (request, response, next) => {
       return response.status(400).json({ error: "You can order up to 20 of each item." });
     }
 
+    const trackingToken = request.user ? null : crypto.randomBytes(32).toString("base64url");
+    const trackingHash = trackingToken
+      ? crypto.createHash("sha256").update(trackingToken).digest("hex")
+      : null;
     const transaction = await db.transaction("write");
     try {
       let subtotal = 0;
@@ -151,15 +161,16 @@ app.post("/api/orders", requireAuth, async (request, response, next) => {
         orderItems.push({ ...menuItem, quantity, priceCents: Number(menuItem.price_cents) });
       }
 
-      const previousOrders = await transaction.execute({
-        sql: "SELECT COUNT(*) AS count FROM orders WHERE user_id = ?",
-        args: [Number(request.user.sub)]
-      });
-      const actualDeliveryCents = Number(previousOrders.rows[0].count) === 0 ? 0 : deliveryFeeCents;
+      const actualDeliveryCents = request.user
+        ? Number((await transaction.execute({
+          sql: "SELECT COUNT(*) AS count FROM orders WHERE user_id = ?",
+          args: [Number(request.user.sub)]
+        })).rows[0].count) === 0 ? 0 : deliveryFeeCents
+        : deliveryFeeCents;
       const order = await transaction.execute({
-        sql: `INSERT INTO orders (user_id, customer_name, address, phone, subtotal_cents, delivery_cents, total_cents)
-              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        args: [Number(request.user.sub), customerName.trim(), address.trim(), phone.trim(), subtotal, actualDeliveryCents, subtotal + actualDeliveryCents]
+        sql: `INSERT INTO orders (user_id, guest_email, guest_tracking_hash, customer_name, address, phone, subtotal_cents, delivery_cents, total_cents)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [request.user ? Number(request.user.sub) : null, guestEmail, trackingHash, customerName.trim(), address.trim(), phone.trim(), subtotal, actualDeliveryCents, subtotal + actualDeliveryCents]
       });
       const orderId = Number(order.lastInsertRowid);
       for (const item of orderItems) {
@@ -173,7 +184,10 @@ app.post("/api/orders", requireAuth, async (request, response, next) => {
         });
       }
       await transaction.commit();
-      response.status(201).json({ order: { id: orderId, subtotal_cents: subtotal, delivery_cents: actualDeliveryCents, total_cents: subtotal + actualDeliveryCents, status: "received" } });
+      response.status(201).json({
+        order: { id: orderId, subtotal_cents: subtotal, delivery_cents: actualDeliveryCents, total_cents: subtotal + actualDeliveryCents, status: "received" },
+        ...(trackingToken ? { tracking_token: trackingToken } : {})
+      });
     } catch (error) {
       await transaction.rollback();
       if (error.status) return response.status(error.status).json({ error: error.message });
@@ -184,11 +198,31 @@ app.post("/api/orders", requireAuth, async (request, response, next) => {
   }
 });
 
+app.get("/api/orders/track/:token", async (request, response, next) => {
+  try {
+    response.set("Cache-Control", "no-store");
+    const trackingHash = crypto.createHash("sha256").update(request.params.token).digest("hex");
+    const found = await db.execute({
+      sql: "SELECT id, customer_name, status, subtotal_cents, delivery_cents, total_cents, created_at FROM orders WHERE guest_tracking_hash = ?",
+      args: [trackingHash]
+    });
+    const order = found.rows[0];
+    if (!order) return response.status(404).json({ error: "That tracking link is invalid or has expired." });
+    const items = await db.execute({
+      sql: "SELECT item_name, quantity, price_cents FROM order_items WHERE order_id = ?",
+      args: [Number(order.id)]
+    });
+    response.json({ order: { ...order, items: items.rows } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/orders", requireAuth, async (request, response, next) => {
   try {
     const isAdmin = request.user.role === "admin";
     const orders = await db.execute({
-      sql: `SELECT o.*, u.email FROM orders o JOIN users u ON u.id = o.user_id
+      sql: `SELECT o.*, COALESCE(u.email, o.guest_email) AS email FROM orders o LEFT JOIN users u ON u.id = o.user_id
             ${isAdmin ? "" : "WHERE o.user_id = ?"} ORDER BY o.id DESC`,
       args: isAdmin ? [] : [Number(request.user.sub)]
     });

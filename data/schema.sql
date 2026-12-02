@@ -23,7 +23,9 @@ CREATE TABLE IF NOT EXISTS menu_items (
 
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id),
+  user_id INTEGER REFERENCES users(id),
+  guest_email TEXT,
+  guest_tracking_hash TEXT UNIQUE,
   customer_name TEXT NOT NULL,
   address TEXT NOT NULL,
   phone TEXT NOT NULL,

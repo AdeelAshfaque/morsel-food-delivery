@@ -39,6 +39,22 @@ function requireAuth(request, response, next) {
   }
 }
 
+function optionalAuth(request, response, next) {
+  const authorization = request.get("authorization");
+  if (authorization === undefined) return next();
+  const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authorization);
+  if (!bearerMatch) {
+    return response.status(401).json({ error: "Your session has expired. Please sign in again." });
+  }
+
+  try {
+    request.user = jwt.verify(bearerMatch[1], jwtSecret);
+    return next();
+  } catch {
+    return response.status(401).json({ error: "Your session has expired. Please sign in again." });
+  }
+}
+
 function requireAdmin(request, response, next) {
   if (request.user?.role !== "admin") {
     return response.status(403).json({ error: "Administrator access is required." });
@@ -46,4 +62,4 @@ function requireAdmin(request, response, next) {
   return next();
 }
 
-module.exports = { createToken, hashPassword, requireAdmin, requireAuth, verifyPassword };
+module.exports = { createToken, hashPassword, optionalAuth, requireAdmin, requireAuth, verifyPassword };

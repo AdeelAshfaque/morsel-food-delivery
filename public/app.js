@@ -1,6 +1,7 @@
 const CATEGORIES = ["All", "Burgers", "Pizza", "Bowls", "Asian", "Desserts", "Drinks"];
 const CART_KEY = "morsel-cart";
 const SESSION_KEY = "morsel-session";
+const GUEST_TRACKING_KEY = "morsel-guest-tracking";
 const ORDER_STATUSES = ["received", "preparing", "on_the_way", "delivered", "cancelled"];
 const STATUS_TRANSITIONS = {
   received: ["preparing", "cancelled"],
@@ -183,31 +184,32 @@ function openAccount(mode = "login") {
 
 async function openCheckout() {
   const session = getSession();
-  if (!session) {
-    openAccount("login");
-    showToast("Sign in first, then we'll get that on its way.");
-    return;
-  }
   let deliveryFee = 299;
-  try {
-    const previousOrders = await api("/api/orders");
-    if (previousOrders.length === 0) deliveryFee = 0;
-    firstOrderFree = deliveryFee === 0;
-    renderCart();
-  } catch (error) {
-    showToast(error.message);
-    return;
+  if (session) {
+    try {
+      const previousOrders = await api("/api/orders");
+      if (previousOrders.length === 0) deliveryFee = 0;
+      firstOrderFree = deliveryFee === 0;
+      renderCart();
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
+  } else {
+    firstOrderFree = false;
   }
   const subtotal = getCart().reduce((total, item) => total + item.price_cents * item.quantity, 0);
   openDialog(`
     <div class="eyebrow">ONE LAST THING</div><h2>Where should we bring it?</h2>
-    <p class="modal-subtitle">A good meal is just around the corner.</p>
+    <p class="modal-subtitle">${session ? "A good meal is just around the corner." : "No account needed. Track your order with a private link after checkout."}</p>
     <form id="checkout-form" class="form-stack">
-      <label>Name for the order<input name="customerName" value="${escapeHtml(session.user.name)}" required minlength="2" maxlength="80"></label>
+      <label>Name for the order<input name="customerName" value="${escapeHtml(session?.user.name || "")}" autocomplete="name" required minlength="2" maxlength="80"></label>
+      ${session ? "" : '<label>Email address for this order<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required maxlength="254"></label>'}
       <label>Delivery address<textarea name="address" placeholder="Street address, apartment, city..." required minlength="8" maxlength="300"></textarea></label>
       <label>Phone number<input name="phone" type="tel" autocomplete="tel" placeholder="(555) 123-4567" required minlength="7" maxlength="30"></label>
       <p class="form-error" id="checkout-error" hidden></p>
-      <div class="checkout-summary"><span>${deliveryFee === 0 ? "First delivery is on us" : "Order total · pay on delivery"}</span><strong>${money(subtotal + deliveryFee)}</strong></div>
+      <div class="checkout-summary"><span>${deliveryFee === 0 ? "First member delivery is on us" : "Order total · pay on delivery"}</span><strong>${money(subtotal + deliveryFee)}</strong></div>
+      ${session ? "" : '<small class="guest-checkout-note">Want free delivery next time? Create an account after checkout.</small>'}
       <button class="checkout-button" type="submit">Place my order <span>→</span></button>
     </form>
   `, "Checkout");
@@ -224,7 +226,8 @@ async function openCheckout() {
       saveCart([]);
       closeDialog();
       closeCart();
-      openOrderConfirmation(order.order);
+      if (order.tracking_token) sessionStorage.setItem(GUEST_TRACKING_KEY, order.tracking_token);
+      openOrderConfirmation(order.order, order.tracking_token);
     } catch (error) {
       const message = $("#checkout-error");
       message.textContent = error.message;
@@ -235,16 +238,26 @@ async function openCheckout() {
   });
 }
 
-function openOrderConfirmation(order) {
+function openOrderConfirmation(order, trackingToken) {
   openDialog(`
     <div class="confirmation-mark" aria-hidden="true">✓</div>
     <div class="eyebrow">A VERY GOOD CHOICE</div>
     <h2>Your order is in!</h2>
-    <p class="modal-subtitle">Order #${Number(order.id)} is being sent to the kitchen. You can follow its progress in Your orders.</p>
+    <p class="modal-subtitle">Order #${Number(order.id)} is being sent to the kitchen. You can follow its progress${trackingToken ? " from this browser" : " in Your orders"}.</p>
     <div class="confirmation-summary"><span>Order total</span><strong>${money(order.total_cents)}</strong></div>
-    <div class="confirmation-actions"><button class="checkout-button" id="confirmation-orders">Track my order <span>→</span></button><button class="text-button" id="confirmation-close">Keep browsing</button></div>
+    <div class="confirmation-actions"><button class="checkout-button" id="confirmation-orders">Track my order <span>→</span></button>${trackingToken ? '<button class="text-button" id="copy-guest-tracking">Copy private tracking link</button>' : ""}<button class="text-button" id="confirmation-close">Keep browsing</button></div>
   `, "Order placed");
-  $("#confirmation-orders").addEventListener("click", openOrders);
+  $("#confirmation-orders").addEventListener("click", () => trackingToken ? openGuestOrder(trackingToken) : openOrders());
+  $("#copy-guest-tracking")?.addEventListener("click", async () => {
+    try {
+      const link = new URL(window.location.href);
+      link.hash = `track=${encodeURIComponent(trackingToken)}`;
+      await navigator.clipboard.writeText(link.href);
+      showToast("Private tracking link copied.");
+    } catch {
+      showToast("Could not copy the tracking link. You can still track this order in Your orders on this browser.");
+    }
+  });
   $("#confirmation-close").addEventListener("click", closeDialog);
 }
 
@@ -263,8 +276,24 @@ function orderProgressMarkup(status) {
   ).join("")}</ol>`;
 }
 
+async function openGuestOrder(token) {
+  openDialog(`<div class="eyebrow">YOUR ORDER, RIGHT THIS WAY</div><h2>Order tracking</h2><div class="orders-list"><p>Loading your order…</p></div>`, "Order tracking");
+  try {
+    const { order } = await api(`/api/orders/track/${encodeURIComponent(token)}`);
+    $(".orders-list").innerHTML = `
+      <article class="order-card"><div class="order-card-top"><strong>Order #${Number(order.id)}</strong><span class="status-pill">${escapeHtml(orderStatusLabel(order.status))}</span></div><small>${new Date(`${order.created_at}Z`).toLocaleString()}</small>
+      <p>${order.items.map(item => `${Number(item.quantity)} × ${escapeHtml(item.item_name)}`).join(", ")}</p>${orderProgressMarkup(order.status)}<div class="order-card-bottom"><span>${money(order.total_cents)}</span><span>Cash on delivery</span></div></article>`;
+  } catch (error) {
+    $(".orders-list").innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
 async function openOrders() {
-  if (!getSession()) return openAccount("login");
+  if (!getSession()) {
+    const guestToken = sessionStorage.getItem(GUEST_TRACKING_KEY);
+    if (guestToken) return openGuestOrder(guestToken);
+    return openAccount("login");
+  }
   openDialog(`<div class="eyebrow">A LOOK BACK AT THE GOOD STUFF</div><h2>Your orders</h2><div class="orders-list"><p>Loading your orders...</p></div>`, "Your orders");
   try {
     const orders = await api("/api/orders");
@@ -477,6 +506,8 @@ async function openCart() {
     } catch (error) {
       showToast(error.message);
     }
+  } else {
+    firstOrderFree = false;
   }
   renderCart();
   $("#cart-panel").classList.add("open");
@@ -572,3 +603,9 @@ api("/api/menu").then(items => {
 }).catch(error => {
   $("#menu-grid").innerHTML = `<div class="empty-menu"><span>!</span><h3>We couldn't load the menu</h3><p>${escapeHtml(error.message)} Refresh the page to try again.</p></div>`;
 });
+const guestTrackingLinkToken = new URLSearchParams(window.location.hash.slice(1)).get("track");
+if (guestTrackingLinkToken) {
+  sessionStorage.setItem(GUEST_TRACKING_KEY, guestTrackingLinkToken);
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+  openGuestOrder(guestTrackingLinkToken);
+}

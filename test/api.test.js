@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { createClient } = require("@libsql/client");
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "morsel-test-"));
 process.env.MORSEL_DB_PATH = path.join(tempDir, "test.db");
@@ -13,7 +14,7 @@ process.env.ADMIN_EMAIL = "owner@morsel.test";
 const app = require("../app");
 const vercelHandler = require("../api/handler");
 const ready = app.locals.ready;
-const { db } = require("../src/db");
+const { db, initializeDatabase } = require("../src/db");
 let server;
 let vercelServer;
 let baseUrl;
@@ -41,6 +42,60 @@ after(async () => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
+test("legacy order tables migrate without losing orders or line items", async () => {
+  const legacyDb = createClient({ url: `file:${path.join(tempDir, "legacy.db")}` });
+  try {
+    await legacyDb.batch([
+      `CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE TABLE menu_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT NOT NULL,
+        category TEXT NOT NULL, price_cents INTEGER NOT NULL, image_url TEXT NOT NULL,
+        restaurant TEXT NOT NULL, rating REAL NOT NULL DEFAULT 4.8,
+        prep_minutes INTEGER NOT NULL DEFAULT 25, inventory INTEGER NOT NULL DEFAULT 50,
+        is_available INTEGER NOT NULL DEFAULT 1
+      )`,
+      `CREATE TABLE orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
+        customer_name TEXT NOT NULL, address TEXT NOT NULL, phone TEXT NOT NULL,
+        subtotal_cents INTEGER NOT NULL, delivery_cents INTEGER NOT NULL, total_cents INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'received', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE TABLE order_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        menu_item_id INTEGER NOT NULL REFERENCES menu_items(id), item_name TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity > 0), price_cents INTEGER NOT NULL
+      )`,
+      "INSERT INTO users (name, email, password_hash) VALUES ('Legacy User', 'legacy@morsel.test', 'hash')",
+      "INSERT INTO menu_items (name, description, category, price_cents, image_url, restaurant) VALUES ('Legacy Dish', 'Old order item', 'Bowls', 1000, 'https://example.test/legacy.jpg', 'Legacy Kitchen')",
+      "INSERT INTO orders (user_id, customer_name, address, phone, subtotal_cents, delivery_cents, total_cents) VALUES (1, 'Legacy User', '123 Legacy Street', '555-0101', 1000, 0, 1000)",
+      "INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, price_cents) VALUES (1, 1, 'Legacy Dish', 1, 1000)"
+    ], "write");
+
+    await initializeDatabase(legacyDb);
+    const userIdColumn = (await legacyDb.execute("PRAGMA table_info(orders)")).rows.find(column => column.name === "user_id");
+    const migratedOrder = await legacyDb.execute("SELECT id, user_id FROM orders WHERE id = 1");
+    const migratedItems = await legacyDb.execute("SELECT COUNT(*) AS count FROM order_items WHERE order_id = 1");
+    assert.equal(Number(userIdColumn.notnull), 0);
+    assert.equal(Number(migratedOrder.rows[0].user_id), 1);
+    assert.equal(Number(migratedItems.rows[0].count), 1);
+
+    await legacyDb.execute({
+      sql: `INSERT INTO orders (user_id, guest_email, guest_tracking_hash, customer_name, address, phone, subtotal_cents, delivery_cents, total_cents)
+            VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: ["guest@morsel.test", "hash", "Guest User", "456 Guest Street", "555-0102", 1000, 299, 1299]
+    });
+    await legacyDb.execute({
+      sql: "INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, price_cents) VALUES (2, 1, 'Legacy Dish', 1, 1000)"
+    });
+  } finally {
+    await legacyDb.close();
+  }
+});
+
 test("Vercel function restores the API path and preserves query parameters", async () => {
   const response = await fetch(`${vercelBaseUrl}/api/handler?__morsel_path=menu&search=Test`);
   assert.equal(response.status, 200);
@@ -63,12 +118,14 @@ test("signup, order checkout, stock decrement, and order history work together",
   assert.equal(menuResponse.status, 200);
   assert.equal((await menuResponse.json()).length, 1);
 
-  const unauthorized = await fetch(`${baseUrl}/api/orders`, {
+  const missingGuestEmail = await fetch(`${baseUrl}/api/orders`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ items: [{ id: 1, quantity: 1 }], address: "123 Test Street", phone: "555-0101", customerName: "Test Customer" })
   });
-  assert.equal(unauthorized.status, 401);
+  assert.equal(missingGuestEmail.status, 400);
+  const unauthorizedHistory = await fetch(`${baseUrl}/api/orders`);
+  assert.equal(unauthorizedHistory.status, 401);
 
   const orderResponse = await fetch(`${baseUrl}/api/orders`, {
     method: "POST",
@@ -233,4 +290,80 @@ test("admin menu endpoints create, update, and remove items", async () => {
   assert.equal(removed.status, 204);
   const menu = await fetch(`${baseUrl}/api/menu`);
   assert.equal((await menu.json()).some(item => Number(item.id) === id), false);
+});
+
+test("guest checkout works without an account and returns private order tracking", async () => {
+  const dish = await db.execute({
+    sql: `INSERT INTO menu_items (name, description, category, price_cents, image_url, restaurant, inventory)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: ["Guest Checkout Dish", "A test dish for guests", "Bowls", 1000, "https://example.test/guest.jpg", "Guest Kitchen", 4]
+  });
+  const dishId = Number(dish.lastInsertRowid);
+  const response = await fetch(`${baseUrl}/api/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "guest@morsel.test",
+      customerName: "Guest Customer",
+      address: "123 Guest Street, Brooklyn",
+      phone: "555-0103",
+      items: [{ id: dishId, quantity: 2 }]
+    })
+  });
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.equal(typeof result.tracking_token, "string");
+  assert.equal(result.order.delivery_cents, 299);
+
+  const invalidSession = await fetch(`${baseUrl}/api/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer invalid-token" },
+    body: JSON.stringify({
+      email: "guest@morsel.test",
+      customerName: "Guest Customer",
+      address: "123 Guest Street, Brooklyn",
+      phone: "555-0103",
+      items: [{ id: dishId, quantity: 1 }]
+    })
+  });
+  assert.equal(invalidSession.status, 401);
+
+  const emptySession = await fetch(`${baseUrl}/api/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "" },
+    body: JSON.stringify({
+      email: "guest@morsel.test",
+      customerName: "Guest Customer",
+      address: "123 Guest Street, Brooklyn",
+      phone: "555-0103",
+      items: [{ id: dishId, quantity: 1 }]
+    })
+  });
+  assert.equal(emptySession.status, 401);
+
+  const accountHistory = await fetch(`${baseUrl}/api/orders`);
+  assert.equal(accountHistory.status, 401);
+  const tracking = await fetch(`${vercelBaseUrl}/api/handler?__morsel_path=orders/track/${result.tracking_token}`);
+  assert.equal(tracking.status, 200);
+  const trackedOrder = (await tracking.json()).order;
+  assert.equal(trackedOrder.id, result.order.id);
+  assert.equal(trackedOrder.items[0].item_name, "Guest Checkout Dish");
+  assert.equal("address" in trackedOrder, false);
+
+  const invalidTracking = await fetch(`${baseUrl}/api/orders/track/not-a-valid-token`);
+  assert.equal(invalidTracking.status, 404);
+  const inventory = await db.execute({ sql: "SELECT inventory FROM menu_items WHERE id = ?", args: [dishId] });
+  assert.equal(Number(inventory.rows[0].inventory), 2);
+
+  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "owner@morsel.test", password: "admin-password-123" })
+  });
+  const admin = await adminLogin.json();
+  const adminOrders = await fetch(`${baseUrl}/api/orders`, {
+    headers: { Authorization: `Bearer ${admin.token}` }
+  });
+  const guestOrder = (await adminOrders.json()).find(order => Number(order.id) === Number(result.order.id));
+  assert.equal(guestOrder.email, "guest@morsel.test");
 });

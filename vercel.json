@@ -6,6 +6,7 @@
     { "source": "/api/health", "destination": "/api/handler?__morsel_path=health" },
     { "source": "/api/menu", "destination": "/api/handler?__morsel_path=menu" },
     { "source": "/api/auth/:path*", "destination": "/api/handler?__morsel_path=auth/:path*" },
+    { "source": "/api/orders/track/:token", "destination": "/api/handler?__morsel_path=orders/track/:token" },
     { "source": "/api/orders", "destination": "/api/handler?__morsel_path=orders" },
     { "source": "/api/admin/menu", "destination": "/api/handler?__morsel_path=admin/menu" },
     { "source": "/api/admin/menu/:path*", "destination": "/api/handler?__morsel_path=admin/menu/:path*" },
