@@ -28,7 +28,10 @@ async function seed() {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [name, description, category, price, image, restaurant, rating, prep, inventory]
   })), "write");
-  console.log(`Seeded ${dishes.length} menu items into data/morsel.db.`);
+  const destination = process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN
+    ? "the configured Turso database"
+    : "data/morsel.db";
+  console.log(`Seeded ${dishes.length} menu items into ${destination}.`);
 }
 
 seed().catch(error => {

@@ -22,7 +22,7 @@ npm run db:seed
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The SQLite database is created at `data/morsel.db` and included as the database deliverable. Set `ADMIN_EMAIL` before signing up if you want that email to have admin access. Copy `.env.example` to `.env` to configure the app; local mode uses the checked-in SQLite file by default.
+Open [http://localhost:3000](http://localhost:3000). The SQLite database is created at `data/morsel.db` and included as the database deliverable. Set `ADMIN_EMAIL` before signing up if you want that email to have admin access. To configure optional settings, create a local `.env` with `PORT`, `JWT_SECRET`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and/or `ADMIN_EMAIL`. The `.env` file is ignored by Git. Without Turso settings, local mode uses the checked-in SQLite file.
 
 ## Admin API
 
@@ -43,11 +43,11 @@ npm run check
 
 ## Deploy to Vercel
 
-Vercel functions do not provide durable writable local SQLite storage. For persistent live orders, create a Turso database, run `npm run db:seed` against a local database first if you need the sample menu locally, then configure these Vercel environment variables:
+Vercel functions do not provide durable writable local SQLite storage. For persistent live orders, create a Turso database and set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in your local `.env`. Run `npm run db:seed` to create the remote tables and sample menu; `data/schema.sql` is available for manual schema setup. Then configure these Vercel environment variables:
 
 - `TURSO_DATABASE_URL` — the libSQL database URL.
 - `TURSO_AUTH_TOKEN` — its access token.
 - `JWT_SECRET` — a random secret of at least 32 characters.
 - `ADMIN_EMAIL` — optional administrator account.
 
-Initialize the remote database using the statements in `data/schema.sql`, then add the sample menu using the seed script with the remote environment configured. Import this repository into Vercel with the default build settings; `vercel.json` publishes the `public` frontend and routes `/api/*` to the Node API function. Production intentionally fails to start without persistent database credentials and a strong JWT secret rather than silently accepting ephemeral order data.
+Import this repository into Vercel with the default build settings; `vercel.json` publishes the `public` frontend and routes `/api/*` to the Node API function. Production intentionally fails to start without persistent database credentials and a strong JWT secret rather than silently accepting ephemeral order data.
