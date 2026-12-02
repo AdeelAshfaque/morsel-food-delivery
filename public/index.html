@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f5f0">
+    <meta name="description" content="Good food, right on time. Discover your next favourite meal with Morsel.">
+    <title>Morsel — good food, right on time</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#" aria-label="Morsel home"><span class="brand-mark">m</span> morsel<span class="brand-dot">.</span></a>
+      <div class="delivery-location"><span class="location-icon">⌖</span><span><small>Delivering to</small><strong>Brooklyn, NY <span class="chevron">⌄</span></strong></span></div>
+      <nav class="header-actions" aria-label="Main navigation">
+        <button class="text-button" id="orders-button">Your orders</button>
+        <button class="text-button account-button" id="account-button"><span class="user-icon">♙</span><span id="account-label">Sign in</span></button>
+        <button class="cart-button" id="cart-button"><span class="bag-icon">▱</span><span>Your bag</span><span id="cart-count" class="cart-count">0</span></button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="spark">✳</span> THE GOOD STUFF, DELIVERED</div>
+          <h1>Good food.<br><span>Good mood.</span></h1>
+          <p>Big little cravings, meet their match.<br>Find something lovely to eat today.</p>
+          <a class="hero-cta" href="#menu">Explore the menu <span>↘</span></a>
+          <div class="hero-proof"><div class="proof-avatars"><span>J</span><span>M</span><span>A</span><span>+</span></div><div><strong>Loved by your neighbours</strong><small>4.9/5 average delivery rating</small></div></div>
+        </div>
+        <div class="hero-art" aria-label="Freshly made burger and fries">
+          <div class="hero-art-blob"></div>
+          <img class="hero-food" src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=1100&q=90" alt="Juicy double cheeseburger with lettuce and tomato">
+          <div class="float-note note-top"><span class="note-emoji">✦</span><span><strong>Made fresh</strong><small>Always, for you</small></span></div>
+          <div class="float-note note-bottom"><span class="delivery-badge">24<small>min</small></span><span><strong>At your door</strong><small>In about 24 minutes</small></span></div>
+          <div class="hero-sticker">eat<br>happy <span>☺</span></div>
+        </div>
+      </section>
+
+      <section class="perks" aria-label="Morsel benefits">
+        <div class="perk"><span class="perk-icon orange">⌁</span><span><strong>First delivery's on us</strong><small>On your first order</small></span></div>
+        <div class="perk"><span class="perk-icon yellow">✳</span><span><strong>Made with love</strong><small>From the best local spots</small></span></div>
+        <div class="perk"><span class="perk-icon green">◷</span><span><strong>Right on time</strong><small>Track every little step</small></span></div>
+      </section>
+
+      <section class="menu-section" id="menu">
+        <div class="section-heading">
+          <div><div class="eyebrow">A LITTLE SOMETHING FOR EVERYONE</div><h2>What sounds good?</h2></div>
+          <label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Find your favourite..." aria-label="Search dishes"></label>
+        </div>
+        <div class="category-list" id="category-list" role="group" aria-label="Filter menu by category"></div>
+        <div class="menu-grid" id="menu-grid" aria-live="polite">
+          <div class="loading-card">Finding the good stuff<span> ···</span></div>
+        </div>
+      </section>
+
+      <section class="bottom-banner">
+        <div><span class="eyebrow">A LITTLE TREAT, ON US</span><h2>Your first bite comes with <span>free delivery.</span></h2><p>Sign up, find your new favourite, and we'll take care of the ride.</p></div>
+        <button class="dark-button" id="banner-signup">Sounds delicious <span>→</span></button>
+        <span class="banner-spark">✳</span>
+      </section>
+    </main>
+
+    <footer><a class="brand footer-brand" href="#"><span class="brand-mark">m</span> morsel<span class="brand-dot">.</span></a><span>Good food, good people, good things. © 2026 Morsel</span><span>Made for the love of lunch <b>♥</b></span></footer>
+
+    <div class="overlay" id="overlay" hidden>
+      <section class="dialog" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <button class="dialog-close" id="dialog-close" aria-label="Close dialog">×</button>
+        <div id="dialog-content"></div>
+      </section>
+    </div>
+    <aside class="cart-panel" id="cart-panel" aria-label="Your bag" aria-hidden="true">
+      <div class="cart-heading"><div><span class="eyebrow">YOUR LITTLE FEAST</span><h2>Your bag <span id="drawer-count"></span></h2></div><button id="cart-close" class="dialog-close" aria-label="Close bag">×</button></div>
+      <div id="cart-items" class="cart-items"></div>
+      <div id="cart-footer" class="cart-footer"></div>
+    </aside>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
