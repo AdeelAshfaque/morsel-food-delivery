@@ -1,14 +1,15 @@
 {
   "name": "morsel-food-delivery",
   "version": "1.0.0",
+  "main": "app.js",
   "private": true,
   "description": "A full-stack food delivery app with customer accounts, menu management, and order checkout.",
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.js",
-    "dev": "node --env-file-if-exists=.env --watch server.js",
+    "start": "node --env-file-if-exists=.env scripts/start-server.js",
+    "dev": "node --env-file-if-exists=.env --watch scripts/start-server.js",
     "db:seed": "node --env-file-if-exists=.env scripts/seed-db.js",
     "test": "node --test",
-    "check": "node --check server.js && node --check api/index.js && node --check src/db.js && node --check src/auth.js && node --check scripts/seed-db.js && node --check public/app.js"
+    "check": "node --check app.js && node --check scripts/start-server.js && node --check src/db.js && node --check src/auth.js && node --check scripts/seed-db.js && node --check public/app.js"
   },
   "engines": {
     "node": ">=20"

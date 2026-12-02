@@ -9,7 +9,8 @@ process.env.MORSEL_DB_PATH = path.join(tempDir, "test.db");
 process.env.JWT_SECRET = "test-only-secret-that-is-long-enough-to-sign";
 process.env.ADMIN_EMAIL = "owner@morsel.test";
 
-const { app, ready } = require("../server");
+const app = require("../app");
+const ready = app.locals.ready;
 const { db } = require("../src/db");
 let server;
 let baseUrl;

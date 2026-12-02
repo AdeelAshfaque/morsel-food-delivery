@@ -260,14 +260,6 @@ app.use((error, _request, response, _next) => {
   response.status(error.status || 500).json({ error: error.status ? error.message : "Something went wrong. Please try again." });
 });
 
-if (require.main === module) {
-  ready.then(() => {
-    const port = Number(process.env.PORT) || 3000;
-    app.listen(port, () => console.log(`Morsel is listening on http://localhost:${port}`));
-  }).catch(error => {
-    console.error("Could not initialize the database.", error);
-    process.exitCode = 1;
-  });
-}
+app.locals.ready = ready;
 
-module.exports = { app, ready };
+module.exports = app;
